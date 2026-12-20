@@ -3,6 +3,7 @@
 #include <LovyanGFX.hpp>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BMP280.h>
+#include <math.h>
 
 extern const lgfx::U8g2font Orbitron_12;
 extern const lgfx::U8g2font Orbitron_16;
@@ -50,6 +51,7 @@ Adafruit_BMP280 bmp;
 
 // 接続状態フラグ
 bool isAhtReady = false;
+bool ahtRecoveryPending = false;
 bool isBmpReady = false;
 
 // 通信エラーカウント（誤検知防止用カウンター）
@@ -71,6 +73,11 @@ bool isDisplayOn = true;
 float lastLoggedTemp = 0.0;
 float lastLoggedHumi = 0.0;
 float savedHumiForScreenOn = 0.0; // 消灯時の湿度を記録
+
+// 接続状態と測定値の有効性は別に管理する。
+float currentTemp = NAN;
+float currentHumi = NAN;
+float currentPres = NAN;
 
 // I2Cバスフリーズ時のリセット処理
 void resetI2CBus()
@@ -150,18 +157,18 @@ void loop()
             initSensors();
         }
 
-        float currentTemp = 0.0;
-        float currentHumi = 0.0;
-        float currentPres = 0.0;
+        bool ahtReadSucceeded = false;
 
         // 2. AHT20 読み出し (リトライ付き抜け検知)
         if (isAhtReady)
         {
             sensors_event_t humiEvent, tempEvent;
-            if (aht.getEvent(&humiEvent, &tempEvent))
+            if (aht.getEvent(&humiEvent, &tempEvent) &&
+                isfinite(tempEvent.temperature) && isfinite(humiEvent.relative_humidity))
             {
                 currentTemp = tempEvent.temperature;
                 currentHumi = humiEvent.relative_humidity;
+                ahtReadSucceeded = true;
                 ahtFailCount = 0; // 正常取得できたらエラーカウントリセット
             }
             else
@@ -171,6 +178,9 @@ void loop()
                 {
                     Serial.println("AHT20 Disconnected!");
                     isAhtReady = false;
+                    ahtRecoveryPending = true;
+                    currentTemp = NAN;
+                    currentHumi = NAN;
                 }
             }
         }
@@ -179,7 +189,7 @@ void loop()
         if (isBmpReady)
         {
             float p = bmp.readPressure();
-            if (!isnan(p) && p > 0)
+            if (isfinite(p) && p > 0)
             {
                 currentPres = p / 100.0F;
                 bmpFailCount = 0; // 正常取得できたらエラーカウントリセット
@@ -191,16 +201,19 @@ void loop()
                 {
                     Serial.println("BMP280 Disconnected!");
                     isBmpReady = false;
+                    currentPres = NAN;
                 }
             }
         }
         float humDelta = (currentHumi - lastLoggedHumi);
         // 4. 画面・スリープ制御（センサー正常時）
-        if (isAhtReady)
+        if (ahtReadSucceeded)
         {
-            if (abs(currentTemp - lastLoggedTemp) >= TEMP_CHANGE_THRESHOLD ||
+            if (ahtRecoveryPending ||
+                abs(currentTemp - lastLoggedTemp) >= TEMP_CHANGE_THRESHOLD ||
                 abs(currentHumi - lastLoggedHumi) >= HUMI_CHANGE_THRESHOLD)
             {
+                ahtRecoveryPending = false;
                 lastLoggedTemp = currentTemp;
                 lastLoggedHumi = currentHumi;
                 lastChangeTime = currentMillis;
@@ -218,7 +231,7 @@ void loop()
             }
             else
             {
-                // 湿度30%未満の場合
+                // 湿度25%未満の場合
                 if (isDisplayOn)
                 {
                     // 3時間変化がない場合は画面OFF
@@ -242,7 +255,7 @@ void loop()
                 }
             }
         }
-        else
+        else if (!isAhtReady)
         {
             // センサー切断時は確認のため画面を点灯
             if (!isDisplayOn)
@@ -258,7 +271,7 @@ void loop()
             display.startWrite();
             display.clear();
 
-            if (isAhtReady)
+            if (isAhtReady && isfinite(currentHumi) && isfinite(currentTemp))
             {
                 display.setCursor(20, 0);
                 display.setFont(&Orbitron_32);
@@ -279,12 +292,12 @@ void loop()
             {
                 display.setFont(&Orbitron_12);
                 display.setCursor(0, 0);
-                display.println("Sensor\n Disconnected");
+                display.println(isAhtReady ? "Sensor\n N/A" : "Sensor\n Disconnected");
             }
 
             display.setFont(&Orbitron_12);
             display.setCursor(20, 52);
-            if (isBmpReady)
+            if (isBmpReady && isfinite(currentPres))
             {
                 display.printf("%.1f hPa", currentPres);
             }
@@ -294,13 +307,12 @@ void loop()
                 display.setFont(&Orbitron_12);
                 display.printf("PRS: N/A");
             }
-            if (isAhtReady && isBmpReady)
+            if (ahtReadSucceeded && isBmpReady && isfinite(currentPres))
             {
 
                 display.setCursor(100, 37);
                 display.setFont(&Orbitron_12);
-                int humDelta2 = (int)(humDelta * 10 + 0.5);
-                humDelta = (float)humDelta2 / 10;
+                humDelta = roundf(humDelta * 10.0f) / 10.0f;
                 if (humDelta >= 9.0)
                 {
                     humDelta = 9.0;
