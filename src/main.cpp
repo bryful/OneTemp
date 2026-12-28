@@ -51,7 +51,6 @@ Adafruit_BMP280 bmp;
 
 // 接続状態フラグ
 bool isAhtReady = false;
-bool ahtRecoveryPending = false;
 bool isBmpReady = false;
 
 // 通信エラーカウント（誤検知防止用カウンター）
@@ -178,7 +177,6 @@ void loop()
                 {
                     Serial.println("AHT20 Disconnected!");
                     isAhtReady = false;
-                    ahtRecoveryPending = true;
                     currentTemp = NAN;
                     currentHumi = NAN;
                 }
@@ -209,11 +207,10 @@ void loop()
         // 4. 画面・スリープ制御（センサー正常時）
         if (ahtReadSucceeded)
         {
-            if (ahtRecoveryPending ||
-                abs(currentTemp - lastLoggedTemp) >= TEMP_CHANGE_THRESHOLD ||
+            // 再接続後も、切断前の基準値から閾値以上変化したかを判定する。
+            if (abs(currentTemp - lastLoggedTemp) >= TEMP_CHANGE_THRESHOLD ||
                 abs(currentHumi - lastLoggedHumi) >= HUMI_CHANGE_THRESHOLD)
             {
-                ahtRecoveryPending = false;
                 lastLoggedTemp = currentTemp;
                 lastLoggedHumi = currentHumi;
                 lastChangeTime = currentMillis;
