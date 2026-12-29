@@ -59,10 +59,10 @@ uint8_t bmpFailCount = 0;
 const uint8_t MAX_FAIL_COUNT = 3; // 3回連続で失敗したら「切断」と判定
 
 // 状態管理用定数・変数
-const unsigned long DISPLAY_OFF_TIMEOUT = 3 * 3600 * 1000UL; // 3時間 (ミリ秒)
+const unsigned long DISPLAY_OFF_TIMEOUT = 30 * 60 * 1000UL;   // 30分 (ミリ秒)
 const unsigned long SENSOR_UPDATE_INTERVAL = 2000UL;         // 2秒周期 (ミリ秒)
-const float TEMP_CHANGE_THRESHOLD = 0.5;                     // 温度変化閾値 (±0.5℃)
-const float HUMI_CHANGE_THRESHOLD = 1.0;                     // 湿度変化閾値 (±1.0%)
+const float TEMP_CHANGE_THRESHOLD = 2.0;                     // 温度変化閾値 (±2.0℃)
+const float HUMI_CHANGE_THRESHOLD = 5.0;                     // 湿度変化閾値 (±5.0%)
 
 unsigned long lastSensorUpdateTime = 0;
 unsigned long lastChangeTime = 0;
@@ -231,7 +231,7 @@ void loop()
                 // 湿度25%未満の場合
                 if (isDisplayOn)
                 {
-                    // 3時間変化がない場合は画面OFF
+                    // 30分変化がない場合は画面OFF
                     if (currentMillis - lastChangeTime >= DISPLAY_OFF_TIMEOUT)
                     {
                         display.sleep();
@@ -242,8 +242,8 @@ void loop()
                 }
                 else
                 {
-                    // 消灯時から湿度が±1%以上変化したら画面ON
-                    if (abs(currentHumi - savedHumiForScreenOn) >= 1.0)
+                    // 消灯時から湿度が±5%以上変化したら画面ON
+                    if (abs(currentHumi - savedHumiForScreenOn) >= HUMI_CHANGE_THRESHOLD)
                     {
                         display.wakeup();
                         isDisplayOn = true;
